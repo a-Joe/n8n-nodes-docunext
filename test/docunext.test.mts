@@ -124,6 +124,16 @@ describe("DocuNext", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["getDocument", "documentId", "documents", { id, status: "completed" }],
+    ["getTemplate", "templateId", "templates", { template }],
+  ] as const)("normalizes uppercase UUIDs for %s", async (operation, parameter, path, body) => {
+    const { request, execute } = run(operation, [{ [parameter]: id.toUpperCase() }]);
+    request.mockResolvedValue({ statusCode: 200, body });
+    expect((await execute())[0][0].json).toEqual("template" in body ? body.template : body);
+    expect(request).toHaveBeenCalledWith("docuNextApi", expect.objectContaining({ url: url + "/" + path + "/" + id }));
+  });
+
   it("reads metadata, downloads only from the API and preserves the document ID", async () => {
     const document = { id, status: "completed", download_url: "https://storage.invalid/file" };
     const get = run("getDocument", [{ documentId: id }]);

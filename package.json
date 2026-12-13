@@ -1,7 +1,7 @@
 {
   "name": "@docunext/n8n-nodes-docunext",
-  "version": "0.1.0",
-  "description": "Generate documents from DocuNext templates and download files in n8n.",
+  "version": "0.2.0",
+  "description": "Generate and download DocuNext documents in n8n and trigger workflows when documents or batches finish.",
   "license": "MIT",
   "homepage": "https://www.docunext.app/docs",
   "author": {
@@ -36,7 +36,8 @@
       "dist/credentials/DocuNextApi.credentials.js"
     ],
     "nodes": [
-      "dist/nodes/DocuNext/DocuNext.node.js"
+      "dist/nodes/DocuNext/DocuNext.node.js",
+      "dist/nodes/DocuNext/DocuNextTrigger.node.js"
     ]
   },
   "devDependencies": {

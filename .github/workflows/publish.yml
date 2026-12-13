@@ -62,5 +62,3 @@ jobs:
           node -e "const p = require('./metadata.json'); if (p.name !== '@docunext/n8n-nodes-docunext' || p.version !== process.env.VERSION) process.exit(1)"
       - name: Publish the checked archive with provenance
         run: npm publish ./*.tgz --ignore-scripts --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

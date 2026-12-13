@@ -1,19 +1,23 @@
 # DocuNext for n8n
 
-Generate files from [DocuNext templates](https://www.docunext.app/dashboard/templates). This directory contains a community node in development and a standalone workflow for n8n Cloud or self-hosted n8n.
+Generate PDF, DOCX, ODT, XLSX and PNG files from [DocuNext templates](https://www.docunext.app/dashboard/templates). Map fields from an earlier step, then send the file to another app or queue a background job.
+
+## Install the community node
+
+The [DocuNext package](https://www.npmjs.com/package/@docunext/n8n-nodes-docunext) is published on npm. On self-hosted n8n with community packages enabled, an owner or admin can open **Instance settings → Community nodes → Install**, enter `@docunext/n8n-nodes-docunext` and follow the [installation steps](https://docs.n8n.io/integrations/community-nodes/installation/gui-install/).
+
+On n8n Cloud, the community node requires n8n verification. The following example uses built-in nodes and works independently of catalog availability.
 
 ## Try a PDF with built-in n8n nodes
 
 1. Create a [DocuNext test key](https://www.docunext.app/dashboard/api-keys?new=test) and copy the ID of a ready template.
-2. In n8n, use **Import from File** and open [generate-pdf.json](examples/generate-pdf.json). It runs manually and needs no community package.
+2. Download [generate-pdf.json](https://github.com/a-Joe/n8n-nodes-docunext/blob/main/examples/generate-pdf.json) using GitHub's **Download raw file** button. In n8n, select **Import from File** and open the saved JSON file. The workflow runs manually.
 3. In **Get template**, replace `TEMPLATE_ID` at the end of the URL. Create a **Bearer Auth** credential with the test key as the token, without the word Bearer. Select the same credential in **Generate PDF**.
 4. Execute the workflow and open **Generate PDF → Binary → data**. The API fills the template with its own sample data. Test PDFs are watermarked and free. A live key can consume document credits.
 
 To use real data, replace `$json.template.sample_data` in the request body with an object containing the fields your template expects. Keep credentials in n8n's credential store. Execution history may contain document contents or temporary links.
 
-## Use the community node locally
-
-From this directory, install development dependencies with `npm ci`. Run `npm run dev` to launch n8n with the local node. The package has not been published or verified for installation from the n8n catalog.
+## Use the DocuNext node
 
 Add **DocuNext** to a workflow, create a **DocuNext API** credential and paste the key. The connection check lists templates without generating a document.
 
@@ -29,9 +33,29 @@ For example, connect **Manual Trigger → DocuNext (Generate) → Google Drive (
 
 Generation runs once per input item. Set **Options → Idempotency Key** to a unique, stable value per document for retries within 24 hours. Synchronous test files are returned directly without a stored document ID. DOCX, ODT and XLSX output require a compatible source template. PDF/A is available under Options for PDF output.
 
-For slower jobs, enable **Generate in Background**. Wait, then use **Get** with `{{ $json.id }}`. Download only when the status is `completed`. Retry the status check with a bounded wait for `queued` or `processing`, and handle `failed` or `expired` separately.
+For slower jobs, enable **Generate in Background**. Use the trigger below or check progress with **Get** using `{{ $json.id }}`. Download only when the status is `completed`. Retry the status check with a bounded wait for `queued` or `processing`, and handle `failed` or `expired` separately.
 
-## Checks
+## Start a workflow with DocuNext Trigger (0.2.0)
+
+Use a publicly reachable HTTPS webhook URL. Add **DocuNext Trigger**, connect a **DocuNext API** credential and pick one event. The node registers an endpoint when it starts listening and removes it when it stops. Each listener uses one of the workspace’s 25 webhook slots.
+
+| Event | When it runs | Useful fields |
+| --- | --- | --- |
+| Document Completed | A background document is ready | `data.id`, `data.filename` |
+| Document Failed | A background document could not be generated | `data.id`, `data.error.message` |
+| Batch Completed | An API batch finishes, including partial failures | `data.failed`, `data.documents` |
+
+To try it, start listening for **Document Completed** with a test key. In another workflow, generate a document with **Generate in Background** enabled and a test key from the same workspace. Connect the trigger to **Document → Download** with `{{ $json.data.id }}` as the document ID. The downloaded file is in binary field `data`.
+
+The trigger checks the signature and timestamp, then filters workspace events by key mode. Test keys start workflows for test events only and live keys for live events only. Dashboard **Send test** probes are acknowledged without starting a workflow. Synchronous generation does not send an event. Batch results arrive together.
+
+DocuNext can retry deliveries. Use the top-level event ID `{{ $json.id }}` to deduplicate before sending an email or making another irreversible change. Filter by `data.id` if only one document matters. Avoid generating new background documents in the same workflow without a filter.
+
+Deactivate the listener before rotating its API key. The signing secret is encrypted with a key derived from that credential. If the original key is unavailable, remove the old endpoint in DocuNext and recreate the trigger.
+
+## Development and checks
+
+From a checkout of the [connector repository](https://github.com/a-Joe/n8n-nodes-docunext), install development dependencies with `npm ci`. Run `npm run dev` to launch n8n with the local node.
 
 Run `npm run typecheck`, `npm run lint` and `npm test` here. Tests use mocked HTTP responses.
 
@@ -39,6 +63,6 @@ Run `npm run typecheck`, `npm run lint` and `npm test` here. Tests use mocked HT
 
 Pushes to main and pull requests only run checks and package the node. To release, select **Actions → Check and publish → Run workflow** on main and enter the exact version in package.json. The release job publishes the checked archive as `@docunext/n8n-nodes-docunext` with npm provenance.
 
-Configure an [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) with owner `a-Joe`, repository `n8n-nodes-docunext`, workflow `publish.yml`, no environment and direct publish permission. If the initial release requires a token, set a temporary npm publishing token as the Actions secret `NPM_TOKEN`. Remove it after configuring trusted publishing. Never commit credentials.
+Before releasing, configure an [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) with owner `a-Joe`, repository `n8n-nodes-docunext`, workflow `publish.yml`, no environment and direct publish permission. The publish job authenticates through GitHub Actions OIDC and needs no stored npm token.
 
 See the [DocuNext API reference](https://www.docunext.app/docs) and [n8n verification guidelines](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/verification-guidelines) before releasing.

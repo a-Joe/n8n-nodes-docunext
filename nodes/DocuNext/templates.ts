@@ -16,8 +16,9 @@ export async function listTemplates(context: Context): Promise<Template[]> {
   return templates;
 }
 
-export async function getTemplate(context: Context, id: unknown): Promise<Template> {
-  const { template } = await getJson(context, `templates/${validateId(id)}`);
+export async function getTemplate(context: Context, templateId: unknown): Promise<Template> {
+  const id = validateId(templateId);
+  const { template } = await getJson(context, `templates/${id}`);
   if (!isTemplate(template) || template.id !== id) throw new Error("DocuNext returned an invalid template.");
   return template;
 }

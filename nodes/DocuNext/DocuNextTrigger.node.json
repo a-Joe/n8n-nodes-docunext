@@ -1,0 +1,11 @@
+{
+  "node": "@docunext/n8n-nodes-docunext.docuNextTrigger",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": ["Productivity"],
+  "resources": {
+    "credentialDocumentation": [{ "url": "https://www.docunext.app/docs" }],
+    "primaryDocumentation": [{ "url": "https://www.docunext.app/docs#webhooks" }]
+  },
+  "alias": ["PDF", "Webhook", "Batch"]
+}

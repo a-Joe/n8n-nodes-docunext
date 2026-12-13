@@ -1,7 +1,7 @@
 import { jsonParse, NodeOperationError } from "n8n-workflow";
-import type { IDataObject, IExecuteFunctions, ILoadOptionsFunctions, INodeExecutionData } from "n8n-workflow";
+import type { IDataObject, IExecuteFunctions, IHookFunctions, ILoadOptionsFunctions, INodeExecutionData } from "n8n-workflow";
 
-type Context = IExecuteFunctions | ILoadOptionsFunctions;
+type Context = IExecuteFunctions | ILoadOptionsFunctions | IHookFunctions;
 type Request = { body?: IDataObject; idempotencyKey?: string; file?: boolean };
 type Response = { statusCode: number; headers: Record<string, string>; body: unknown };
 
@@ -13,15 +13,20 @@ export function validateId(value: unknown): string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
     throw new Error("Enter a valid DocuNext UUID.");
   }
-  return value;
+  return value.toLowerCase();
 }
 
-async function request(context: Context, path: string, { body, idempotencyKey, file }: Request) {
+async function request(
+  context: Context,
+  path: string,
+  { body, idempotencyKey, file }: Request,
+  method: "GET" | "POST" | "DELETE" = body ? "POST" : "GET",
+) {
   let response: Response;
   try {
     response = await context.helpers.httpRequestWithAuthentication.call(context, "docuNextApi", {
       url: `https://www.docunext.app/api/v1/${path}`,
-      method: body ? "POST" : "GET",
+      method,
       headers: {
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
@@ -39,6 +44,7 @@ async function request(context: Context, path: string, { body, idempotencyKey, f
   }
 
   const { statusCode, body: content } = response;
+  if (method === "DELETE" && statusCode === 404) return response;
   if (statusCode < 200 || statusCode >= 300) {
     const result = Buffer.isBuffer(content) ? jsonParse<unknown>(content.toString(), { fallbackValue: null }) : content;
     const error = isObject(result) && isObject(result.error) ? result.error : null;
@@ -48,6 +54,10 @@ async function request(context: Context, path: string, { body, idempotencyKey, f
     });
   }
   return response;
+}
+
+export async function removeWebhook(context: IHookFunctions, id: string): Promise<void> {
+  await request(context, `webhooks/${validateId(id)}`, {}, "DELETE");
 }
 
 export async function getJson(context: Context, path: string, options: Request = {}): Promise<IDataObject> {
