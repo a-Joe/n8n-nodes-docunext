@@ -23,18 +23,22 @@ export function selectedEvent(context: Context): string {
 // secret to this credential, workflow and node. Test listeners use a separate slot.
 export async function subscription(context: Context) {
   const state = context.getWorkflowStaticData("node");
-  const slot = context.getMode() === "manual" ? "testSubscription" : "subscription";
+  const mode = context.getMode() === "manual" ? "testSubscription" : "subscription";
+  const nodeId = context.getNode().id;
+  const slot = mode + ":" + nodeId;
   const { apiKey } = await context.getCredentials("docuNextApi");
   if (typeof apiKey !== "string" || !apiKey.trim()) {
     throw new NodeOperationError(context.getNode(), "Connect a DocuNext API key.");
   }
   const key = createHmac("sha256", apiKey.trim())
-    .update(`DocuNext webhook:${context.getWorkflow().id}:${context.getNode().id}:${slot}`)
+    .update(`DocuNext webhook:${context.getWorkflow().id}:${nodeId}:${mode}`)
     .digest();
-  const saved = state[slot];
+  // Existing installations used the listener mode alone as the storage key.
+  const savedSlot = state[slot] === undefined ? mode : slot;
+  const saved = state[savedSlot];
   const test = apiKey.trim().startsWith("dn_test_");
   // n8n can reuse name-based static data when a replacement node has the same name.
-  if (!isObject(saved) || saved.nodeId !== context.getNode().id ||
+  if (!isObject(saved) || saved.nodeId !== nodeId ||
     typeof saved.id !== "string" || typeof saved.sealed !== "string") {
     return { key, slot, state, test, endpoint: null };
   }
@@ -44,7 +48,14 @@ export async function subscription(context: Context) {
     decipher.setAAD(Buffer.from(saved.id));
     decipher.setAuthTag(bytes.subarray(12, 28));
     const secret = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString();
-    return { key, slot, state, test, endpoint: { id: validateId(saved.id), secret } };
+    const clear = () => {
+      // A replacement may have registered while the remote request was in flight.
+      const current = state[savedSlot];
+      if (isObject(current) && current.nodeId === saved.nodeId && current.sealed === saved.sealed) {
+        delete state[savedSlot];
+      }
+    };
+    return { key, slot, state, test, endpoint: { id: validateId(saved.id), secret, clear } };
   } catch {
     throw new NodeOperationError(context.getNode(), "Cannot unlock the DocuNext webhook with this credential.", {
       description: "Restore the original credential and deactivate the workflow before switching keys. If the key is gone, remove the endpoint in DocuNext and recreate the trigger.",
@@ -55,7 +66,7 @@ export async function subscription(context: Context) {
 export const webhookMethods = {
   default: {
     async checkExists(this: IHookFunctions): Promise<boolean> {
-      const { endpoint, state, slot } = await subscription(this);
+      const { endpoint } = await subscription(this);
       if (!endpoint) return false;
 
       const { webhooks } = await getJson(this, "webhooks");
@@ -73,7 +84,7 @@ export const webhookMethods = {
         }
         await removeWebhook(this, endpoint.id);
       }
-      delete state[slot];
+      endpoint.clear();
       return false;
     },
 
@@ -105,9 +116,10 @@ export const webhookMethods = {
     },
 
     async delete(this: IHookFunctions): Promise<boolean> {
-      const { state, slot, endpoint } = await subscription(this);
-      if (endpoint) await removeWebhook(this, endpoint.id);
-      delete state[slot];
+      const { endpoint } = await subscription(this);
+      if (!endpoint) return true;
+      await removeWebhook(this, endpoint.id);
+      endpoint.clear();
       return true;
     },
   },

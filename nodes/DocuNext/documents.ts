@@ -22,7 +22,7 @@ export async function generate(context: IExecuteFunctions, index: number): Promi
 
   const { filename, idempotencyKey, pdfStandard } = options;
   if (typeof background !== "boolean") throw new Error("Choose whether to generate in the background.");
-  if (idempotencyKey && (typeof idempotencyKey !== "string" || !/^[\x21-\x7e]{1,255}$/.test(idempotencyKey))) {
+  if (Object.hasOwn(options, "idempotencyKey") && (typeof idempotencyKey !== "string" || !/^[\x21-\x7e]{1,255}$/.test(idempotencyKey))) {
     throw new Error("Use 1 to 255 printable ASCII characters without spaces for the idempotency key.");
   }
   const request = {

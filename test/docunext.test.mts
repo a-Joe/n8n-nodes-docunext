@@ -114,6 +114,19 @@ describe("DocuNext", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each(["", null, undefined, false, 0])("rejects a configured invalid idempotency key %j", async (idempotencyKey) => {
+    const { execute, request } = run("generate", [{ ...inputs, options: { idempotencyKey } }]);
+    await expect(execute()).rejects.toThrow("idempotency");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("allows generation when the idempotency option was omitted", async () => {
+    const { execute, request } = run("generate", [inputs]);
+    request.mockResolvedValue(file);
+    await execute();
+    expect(request.mock.calls[0][1].headers).not.toHaveProperty("Idempotency-Key");
+  });
+
   it("rejects unsafe IDs and idempotency keys before requesting", async () => {
     const { execute, request } = run("generate", [
       { ...inputs, templateId: "../other" },

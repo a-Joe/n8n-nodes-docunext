@@ -82,18 +82,36 @@ describe("DocuNext Trigger", () => {
   });
 
   it("lets a same-name replacement register without accessing the previous node's endpoint", async () => {
-    const { context, credentials, request } = listener();
+    const { context, request } = listener();
     await hooks.create.call(context);
-    credentials.mockResolvedValue({ apiKey: "dn_test_replacement" });
-    const replacement = { ...context, getNode: () => ({ ...context.getNode(), id: "replacement" }) };
+    const replacementId = "77ac10ef-58b7-4372-a567-0e02b2c3d479";
+    const replacement = {
+      ...context,
+      getNode: () => ({ ...context.getNode(), id: "replacement" }),
+      getCredentials: vi.fn().mockResolvedValue({ apiKey: "dn_test_replacement" }),
+    };
     expect(await hooks.checkExists.call(replacement)).toBe(false);
     await hooks.delete.call(replacement);
+    request.mockResolvedValueOnce({ statusCode: 201, body: { id: replacementId, secret } });
     await hooks.create.call(replacement);
-    expect(request.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "POST"]);
+    request.mockResolvedValueOnce({ statusCode: 204 });
+    await hooks.delete.call(context);
+    expect(request.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "POST", "DELETE"]);
+    expect(request.mock.calls[2][1].url).toBe(api + "/" + endpointId);
     request.mockResolvedValueOnce({ statusCode: 200, body: { webhooks: [
-      { id: endpointId, url, enabled: true, events: [completed.type] },
+      { id: replacementId, url, enabled: true, events: [completed.type] },
     ] } });
     expect(await hooks.checkExists.call(replacement)).toBe(true);
+  });
+
+  it("accepts deliveries and removes subscriptions stored under the legacy mode key", async () => {
+    const { context, state, deliver } = listener();
+    await hooks.create.call(context);
+    state.subscription = state["subscription:node"];
+    delete state["subscription:node"];
+    expect(await deliver(JSON.stringify(completed))).toEqual({ workflowData: [[{ json: completed }]] });
+    await hooks.delete.call(context);
+    expect(state).toEqual({});
   });
 
   it("does not use another credential to delete the stored endpoint", async () => {
@@ -102,7 +120,7 @@ describe("DocuNext Trigger", () => {
     credentials.mockResolvedValue({ apiKey: "dn_live_another" });
     await expect(hooks.delete.call(context)).rejects.toThrow("Cannot unlock");
     expect(request).toHaveBeenCalledTimes(1);
-    expect(state.subscription).toBeDefined();
+    expect(state["subscription:node"]).toBeDefined();
   });
 
   it("recreates a missing endpoint without deleting another workflow's subscription", async () => {
@@ -119,7 +137,7 @@ describe("DocuNext Trigger", () => {
     await hooks.create.call(context);
     request.mockResolvedValueOnce({ statusCode: 503, body: {} }).mockResolvedValueOnce({ statusCode: 404 });
     await expect(hooks.delete.call(context)).rejects.toThrow("503");
-    expect(state.subscription).toBeDefined();
+    expect(state["subscription:node"]).toBeDefined();
     expect(await hooks.delete.call(context)).toBe(true);
     expect(await hooks.delete.call(context)).toBe(true);
     expect(request).toHaveBeenCalledTimes(3);
@@ -143,10 +161,10 @@ describe("DocuNext Trigger", () => {
     expect(await deliver(JSON.stringify(completed))).toEqual({ noWebhookResponse: true });
     expect(response.status).toHaveBeenCalledWith(401);
     await hooks.create.call(context);
-    expect(state.testSubscription).toBeDefined();
+    expect(state["testSubscription:node"]).toBeDefined();
     await hooks.delete.call(context);
-    expect(state.testSubscription).toBeUndefined();
-    expect(state.subscription).toBeDefined();
+    expect(state["testSubscription:node"]).toBeUndefined();
+    expect(state["subscription:node"]).toBeDefined();
   });
 
   it("rejects missing, forged, expired and future signatures without emitting data", async () => {
