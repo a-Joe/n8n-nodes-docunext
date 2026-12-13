@@ -1,6 +1,6 @@
 {
   "name": "@docunext/n8n-nodes-docunext",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Generate and download DocuNext documents in n8n and trigger workflows when documents or batches finish.",
   "license": "MIT",
   "homepage": "https://www.docunext.app/docs",

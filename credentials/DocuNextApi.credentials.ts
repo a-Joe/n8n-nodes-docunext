@@ -19,7 +19,7 @@ export class DocuNextApi implements ICredentialType {
       typeOptions: { password: true },
       required: true,
       default: "",
-      description: 'Create a key on the <a href="https://www.docunext.app/dashboard/api-keys">API Keys page</a>. Use a test key for free, watermarked documents.',
+      description: 'Create a key on the <a href="https://www.docunext.app/dashboard/api-keys">API Keys page</a>. Use a test key for free, watermarked documents. DocuNext Trigger requires a live key even when listening for test events.',
     },
   ];
 

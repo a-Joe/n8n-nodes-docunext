@@ -26,7 +26,15 @@ export class DocuNextTrigger implements INodeType {
         noDataExpression: true,
         options: EVENTS,
         default: "document.completed",
-        description: "Test keys receive test events and live keys receive live events",
+        description: "Select the event that starts this workflow. Registration requires a live API key.",
+      },
+      {
+        displayName: "Test Events Only",
+        name: "testOnly",
+        type: "boolean",
+        noDataExpression: true,
+        default: false,
+        description: "Whether to receive only events generated with test keys. When off, only live events are delivered. Both modes require a live key on the trigger.",
       },
     ],
   };
@@ -45,14 +53,14 @@ export class DocuNextTrigger implements INodeType {
       return respond(401);
     }
 
-    const { endpoint, test } = await subscription(this);
-    if (!endpoint) return respond(401);
+    const { endpoint, testKey, testOnly } = await subscription(this);
+    if (!endpoint || testKey) return respond(401);
     const signature = createHmac("sha256", endpoint.secret).update(match[1] + ".").update(rawBody).digest();
     if (!timingSafeEqual(signature, Buffer.from(match[2], "hex"))) return respond(401);
 
     const event = jsonParse<unknown>(rawBody.toString("utf8"), { fallbackValue: null });
     if (!isObject(event) || typeof event.type !== "string" || typeof event.test !== "boolean") return respond(400);
-    if (event.type !== selectedEvent(this) || event.test !== test) return respond(204);
+    if (event.type !== selectedEvent(this) || event.test !== testOnly) return respond(204);
     if (typeof event.id !== "string" || !event.id || typeof event.created_at !== "string" ||
       !isObject(event.data) || typeof event.data.id !== "string" || !event.data.id) {
       return respond(400);

@@ -35,7 +35,7 @@ Generation runs once per input item. Set **Options → Idempotency Key** to a un
 
 For slower jobs, enable **Generate in Background**. Use the trigger below or check progress with **Get** using `{{ $json.id }}`. Download only when the status is `completed`. Retry the status check with a bounded wait for `queued` or `processing`, and handle `failed` or `expired` separately.
 
-## Start a workflow with DocuNext Trigger (0.2.0)
+## Start a workflow with DocuNext Trigger (0.2.2)
 
 Use a publicly reachable HTTPS webhook URL. Add **DocuNext Trigger**, connect a **DocuNext API** credential and pick one event. The node registers an endpoint when it starts listening and removes it when it stops. Each listener uses one of the workspace’s 25 webhook slots.
 
@@ -45,9 +45,11 @@ Use a publicly reachable HTTPS webhook URL. Add **DocuNext Trigger**, connect a 
 | Document Failed | A background document could not be generated | `data.id`, `data.error.message` |
 | Batch Completed | An API batch finishes, including partial failures | `data.failed`, `data.documents` |
 
-To try it, start listening for **Document Completed** with a test key. In another workflow, generate a document with **Generate in Background** enabled and a test key from the same workspace. Connect the trigger to **Document → Download** with `{{ $json.data.id }}` as the document ID. The downloaded file is in binary field `data`.
+Use a **live API key** on the trigger to register and remove webhooks. For a free test, turn on **Test Events Only** before listening for **Document Completed**. In another workflow, enable **Generate in Background** and generate a watermarked document with a **test key** from the same workspace. Connect the trigger to **Document → Download** with `{{ $json.data.id }}` as the document ID. The downloaded file is in binary field `data`.
 
-The trigger checks the signature and timestamp, then filters workspace events by key mode. Test keys start workflows for test events only and live keys for live events only. Dashboard **Send test** probes are acknowledged without starting a workflow. Synchronous generation does not send an event. Batch results arrive together.
+With **Test Events Only** off (the default), only live events start workflows. The trigger verifies the signature and timestamp before processing an event. Dashboard **Send test** probes are acknowledged without starting a workflow. Synchronous generation does not send an event. Batch results arrive together.
+
+If you used a test key on an older trigger, deactivate the workflow with that credential still selected. Switch the trigger to a live credential, enable **Test Events Only** for development, then activate the workflow again.
 
 DocuNext can retry deliveries. Use the top-level event ID `{{ $json.id }}` to deduplicate before sending an email or making another irreversible change. Filter by `data.id` if only one document matters. Avoid generating new background documents in the same workflow without a filter.
 

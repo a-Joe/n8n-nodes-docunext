@@ -36,11 +36,12 @@ export async function subscription(context: Context) {
   // Existing installations used the listener mode alone as the storage key.
   const savedSlot = state[slot] === undefined ? mode : slot;
   const saved = state[savedSlot];
-  const test = apiKey.trim().startsWith("dn_test_");
+  const testKey = apiKey.trim().startsWith("dn_test_");
+  const testOnly = context.getNodeParameter("testOnly", false) === true;
   // n8n can reuse name-based static data when a replacement node has the same name.
   if (!isObject(saved) || saved.nodeId !== nodeId ||
     typeof saved.id !== "string" || typeof saved.sealed !== "string") {
-    return { key, slot, state, test, endpoint: null };
+    return { key, slot, state, testKey, testOnly, endpoint: null };
   }
   try {
     const bytes = Buffer.from(saved.sealed, "base64");
@@ -55,7 +56,7 @@ export async function subscription(context: Context) {
         delete state[savedSlot];
       }
     };
-    return { key, slot, state, test, endpoint: { id: validateId(saved.id), secret, clear } };
+    return { key, slot, state, testKey, testOnly, endpoint: { id: validateId(saved.id), secret, clear } };
   } catch {
     throw new NodeOperationError(context.getNode(), "Cannot unlock the DocuNext webhook with this credential.", {
       description: "Restore the original credential and deactivate the workflow before switching keys. If the key is gone, remove the endpoint in DocuNext and recreate the trigger.",
@@ -63,10 +64,20 @@ export async function subscription(context: Context) {
   }
 }
 
+async function registration(context: IHookFunctions) {
+  const details = await subscription(context);
+  if (details.testKey) {
+    throw new NodeOperationError(context.getNode(), "DocuNext Trigger requires a live API key.", {
+      description: "Use a live credential on this trigger. Turn on Test Events Only to listen for documents generated with a test key.",
+    });
+  }
+  return details;
+}
+
 export const webhookMethods = {
   default: {
     async checkExists(this: IHookFunctions): Promise<boolean> {
-      const { endpoint } = await subscription(this);
+      const { endpoint, testOnly } = await registration(this);
       if (!endpoint) return false;
 
       const { webhooks } = await getJson(this, "webhooks");
@@ -76,6 +87,7 @@ export const webhookMethods = {
         if (
           existing.url === this.getNodeWebhookUrl("default") &&
           existing.enabled === true &&
+          existing.mode === (testOnly ? "test" : "live") &&
           Array.isArray(existing.events) &&
           existing.events.length === 1 &&
           existing.events[0] === selectedEvent(this)
@@ -94,9 +106,9 @@ export const webhookMethods = {
         throw new NodeOperationError(this.getNode(), "DocuNext requires a public HTTPS webhook URL. Check your n8n webhook configuration.");
       }
       const event = selectedEvent(this);
-      const { state, slot, key, endpoint } = await subscription(this);
+      const { state, slot, key, endpoint, testOnly } = await registration(this);
       if (endpoint) return true;
-      const { id, secret } = await getJson(this, "webhooks", { body: { url, events: [event] } });
+      const { id, secret } = await getJson(this, "webhooks", { body: { url, events: [event], mode: testOnly ? "test" : "live" } });
       const endpointId = validateId(id);
       if (typeof secret !== "string" || !secret.startsWith("whsec_") || secret.length <= 6) {
         await removeWebhook(this, endpointId);
@@ -116,9 +128,10 @@ export const webhookMethods = {
     },
 
     async delete(this: IHookFunctions): Promise<boolean> {
-      const { endpoint } = await subscription(this);
+      const { endpoint, testKey } = await subscription(this);
       if (!endpoint) return true;
-      await removeWebhook(this, endpoint.id);
+      // Legacy test-key subscriptions were disabled during the authorization migration.
+      if (!testKey) await removeWebhook(this, endpoint.id);
       endpoint.clear();
       return true;
     },

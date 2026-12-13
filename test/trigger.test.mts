@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createCipheriv, createHmac, randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { IDataObject, IHookFunctions, IWebhookFunctions } from "n8n-workflow";
 import { DocuNextTrigger } from "../nodes/DocuNext/DocuNextTrigger.node";
@@ -16,17 +16,17 @@ const completed = {
   data: { id: "document-1", status: "completed" },
 };
 
-function listener(event = completed.type) {
+function listener(event = completed.type, testOnly = true) {
   const state: IDataObject = {};
   const request = vi.fn().mockResolvedValue(accepted);
   const response = { status: vi.fn().mockReturnThis(), end: vi.fn() };
   const mode = vi.fn().mockReturnValue("webhook");
-  const credentials = vi.fn().mockResolvedValue({ apiKey: "dn_test_example" });
+  const credentials = vi.fn().mockResolvedValue({ apiKey: "dn_live_example" });
   const shared = {
     getNode: () => ({ id: "node", name: "DocuNext Trigger", type: "docuNextTrigger" }),
     getWorkflow: () => ({ id: "workflow" }),
     getMode: mode,
-    getNodeParameter: () => event,
+    getNodeParameter: (name: string) => name === "testOnly" ? testOnly : event,
     getWorkflowStaticData: () => state,
     getCredentials: credentials,
     getNodeWebhookUrl: () => url,
@@ -56,10 +56,10 @@ describe("DocuNext Trigger", () => {
     expect(await hooks.checkExists.call(context)).toBe(false);
     await hooks.create.call(context);
     expect(request).toHaveBeenCalledWith("docuNextApi", expect.objectContaining({
-      url: api, method: "POST", disableFollowRedirect: true, body: { url, events: [type] },
+      url: api, method: "POST", disableFollowRedirect: true, body: { url, events: [type], mode: "test" },
     }));
     expect(JSON.stringify(state)).not.toContain(secret);
-    expect(JSON.stringify(state)).not.toContain("dn_test_");
+    expect(JSON.stringify(state)).not.toContain("dn_live_");
     const payload = { ...completed, type, data };
     // Whitespace in the signed bytes must survive until after verification.
     expect(await deliver(JSON.stringify(payload, null, 2))).toEqual({ workflowData: [[{ json: payload }]] });
@@ -68,7 +68,7 @@ describe("DocuNext Trigger", () => {
   it("keeps an active subscription and replaces only its own stale endpoint", async () => {
     const { context, request, state } = listener();
     await hooks.create.call(context);
-    const hook = { id: endpointId, url, enabled: true, events: [completed.type] };
+    const hook = { id: endpointId, url, enabled: true, mode: "test", events: [completed.type] };
     request.mockResolvedValueOnce({ statusCode: 200, body: { webhooks: [hook] } });
     expect(await hooks.checkExists.call(context)).toBe(true);
     request.mockResolvedValueOnce({ statusCode: 200, body: { webhooks: [
@@ -88,7 +88,7 @@ describe("DocuNext Trigger", () => {
     const replacement = {
       ...context,
       getNode: () => ({ ...context.getNode(), id: "replacement" }),
-      getCredentials: vi.fn().mockResolvedValue({ apiKey: "dn_test_replacement" }),
+      getCredentials: vi.fn().mockResolvedValue({ apiKey: "dn_live_replacement" }),
     };
     expect(await hooks.checkExists.call(replacement)).toBe(false);
     await hooks.delete.call(replacement);
@@ -99,7 +99,7 @@ describe("DocuNext Trigger", () => {
     expect(request.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "POST", "DELETE"]);
     expect(request.mock.calls[2][1].url).toBe(api + "/" + endpointId);
     request.mockResolvedValueOnce({ statusCode: 200, body: { webhooks: [
-      { id: replacementId, url, enabled: true, events: [completed.type] },
+      { id: replacementId, url, enabled: true, mode: "test", events: [completed.type] },
     ] } });
     expect(await hooks.checkExists.call(replacement)).toBe(true);
   });
@@ -190,10 +190,44 @@ describe("DocuNext Trigger", () => {
     expect(response.status.mock.calls).toEqual([[204], [204], [204], [400], [400]]);
   });
 
-  it("does not start a live workflow for a signed test document", async () => {
-    const { context, credentials, deliver, response } = listener();
-    credentials.mockResolvedValue({ apiKey: "dn_live_example" });
+  it.each([true, false])("requires a live credential before registration with testOnly=%s", async (testOnly) => {
+    const { context, credentials, request } = listener(completed.type, testOnly);
+    credentials.mockResolvedValue({ apiKey: " dn_test_example " });
+    await expect(hooks.checkExists.call(context)).rejects.toThrow("live API key");
+    await expect(hooks.create.call(context)).rejects.toThrow("live API key");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("deactivates a legacy test-key listener without trying a forbidden API request", async () => {
+    const { context, credentials, request, state, deliver, response } = listener();
+    credentials.mockResolvedValue({ apiKey: "dn_test_example" });
+    const key = createHmac("sha256", "dn_test_example").update("DocuNext webhook:workflow:node:subscription").digest();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(Buffer.from(endpointId));
+    const encrypted = Buffer.concat([cipher.update(secret), cipher.final()]);
+    state.subscription = { nodeId: "node", id: endpointId, sealed: Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64") };
+    await deliver(JSON.stringify(completed));
+    expect(response.status).toHaveBeenCalledWith(401);
+    expect(await hooks.delete.call(context)).toBe(true);
+    expect(state).toEqual({});
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("replaces a subscription when its event mode changes", async () => {
+    const { context, request, state } = listener();
     await hooks.create.call(context);
+    const otherMode = { id: endpointId, url, enabled: true, mode: "live", events: [completed.type] };
+    request.mockResolvedValueOnce({ statusCode: 200, body: { webhooks: [otherMode] } }).mockResolvedValueOnce({ statusCode: 204 });
+    expect(await hooks.checkExists.call(context)).toBe(false);
+    expect(request.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "GET", "DELETE"]);
+    expect(state).toEqual({});
+  });
+
+  it("does not start a live workflow for a signed test document", async () => {
+    const { context, request, deliver, response } = listener(completed.type, false);
+    await hooks.create.call(context);
+    expect(request.mock.calls[0][1].body.mode).toBe("live");
     expect(await deliver(JSON.stringify(completed))).toEqual({ noWebhookResponse: true });
     expect(response.status).toHaveBeenCalledWith(204);
     expect((await deliver(JSON.stringify({ ...completed, test: false }))).workflowData).toBeDefined();
