@@ -1,0 +1,52 @@
+{
+  "name": "@docunext/n8n-nodes-docunext",
+  "version": "0.1.0",
+  "description": "Generate documents from DocuNext templates and download files in n8n.",
+  "license": "MIT",
+  "homepage": "https://www.docunext.app/docs",
+  "author": {
+    "name": "DocuNext",
+    "email": "support@docunext.app"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/a-Joe/n8n-nodes-docunext.git"
+  },
+  "keywords": [
+    "n8n-community-node-package",
+    "docunext",
+    "pdf",
+    "docx"
+  ],
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "vitest run --config vitest.config.mts",
+    "build": "n8n-node build",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "n8n-node prerelease"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/DocuNextApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/DocuNext/DocuNext.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.5.5",
+    "@types/node": "^22.0.0",
+    "eslint": "9.39.4",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}
