@@ -57,7 +57,9 @@ Deactivate the listener before rotating its API key. The signing secret is encry
 
 ## Development and checks
 
-From a checkout of the [connector repository](https://github.com/a-Joe/n8n-nodes-docunext), install development dependencies with `npm ci`. Run `npm run dev` to launch n8n with the local node.
+From a clean checkout of the [connector repository](https://github.com/a-Joe/n8n-nodes-docunext), use Node.js 24 and pnpm 10.34.10. Run `pnpm install --frozen-lockfile --ignore-scripts` and then `npm run dev` to launch n8n with the local node.
+
+The pnpm workspace limits dependency overrides to connector development. It omits the CLI's unused AI scaffolding SDK and updates file matching and CSS parsing tools. Recheck these overrides with `pnpm audit` when upgrading the CLI. n8n supplies the workflow runtime. Installation and publishing still use npm.
 
 Run `npm run typecheck`, `npm run lint` and `npm test` here. Tests use mocked HTTP responses.
 

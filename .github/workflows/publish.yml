@@ -25,7 +25,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - run: npm install --global --ignore-scripts pnpm@10.34.10
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
